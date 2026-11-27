@@ -58,6 +58,10 @@ def test_front_distance():
     assert math.isnan(localize.front_distance(scan))
     scan.ranges = [0.05] + [2.0] * 359
     assert math.isnan(localize.front_distance(scan))
+    # The real LiDAR reports range_min 0 and uses 0 or nan for a direction it could not measure.
+    for missing in (0.0, math.nan):
+        scan = SimpleNamespace(ranges=[missing] + [2.0] * 230, angle_min=0.0, angle_increment=math.radians(1.565), range_min=0.0)
+        assert math.isnan(localize.front_distance(scan))
     # A scan that starts at -180 degrees has the front ray in the middle.
     scan = SimpleNamespace(ranges=[2.0] * 180 + [0.7] + [2.0] * 179, angle_min=-math.pi,
                            angle_increment=math.radians(1.0), range_min=0.12)

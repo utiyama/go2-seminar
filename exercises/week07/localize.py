@@ -12,12 +12,17 @@ import time
 
 import numpy as np
 
+from go2_seminar.ros.scan import sector_min  # 第3回・第4回で使った扇形の最小距離
+
 
 def front_distance(scan):
-    """LaserScan から真正面（0度）の距離 [m] を取り出す。測定できていなければ nan。"""
+    """LaserScan から真正面（0度）の距離 [m] を取り出す。測定できていなければ nan。
+
+    実機のLiDARは、測れなかった方向を 0 や nan で返すので、それも除く。
+    """
     index = round((0.0 - scan.angle_min) / scan.angle_increment) % len(scan.ranges)
     value = float(scan.ranges[index])
-    return value if math.isfinite(value) and value >= scan.range_min else math.nan
+    return value if math.isfinite(value) and value > 0.0 and value >= scan.range_min else math.nan
 
 
 def measure(wall, front):
@@ -108,7 +113,7 @@ def main(argv=None):
     from sensor_msgs.msg import LaserScan
 
     estimator = Estimator(args.gain, args.odom_sigma, args.scan_sigma, args.kalman)
-    state = {"odom": None, "truth": None, "front": math.nan, "scans": 0,
+    state = {"odom": None, "truth": None, "front": math.nan, "near": math.inf, "scans": 0,
              "wall": None, "odom_start": None, "truth_start": None, "odom_last": 0.0, "driving": False,
              "moving_rows": None}
     first_fronts = []  # 出発点で測った壁までの距離（平均して wall にする）
@@ -135,6 +140,7 @@ def main(argv=None):
 
     def on_scan(scan):
         state["front"] = front_distance(scan)
+        state["near"] = sector_min(scan, 0.0, 5.0)  # 正面±5度の最小距離。止まる判断に使う
         state["scans"] += 1
         if state["odom"] is None:
             return
@@ -163,9 +169,11 @@ def main(argv=None):
             from std_msgs.msg import Empty
             reset_pub = node.create_publisher(Empty, "sim/reset", 10)
             spin_until(lambda: False, 1.0)  # 橋渡しノードがこのノードを見つけるまで少し待つ
+            found = reset_pub.get_subscription_count() > 0
             reset_pub.publish(Empty())
             spin_until(lambda: False, 0.5)
-            print("シミュレータを出発点に戻しました。", flush=True)
+            print("シミュレータを出発点に戻しました。" if found else
+                  "シミュレータが見つからないので、位置は戻していません（実機ではそのまま始めます）。", flush=True)
         node.create_subscription(Odometry, "odom", on_odom, 10)
         node.create_subscription(PoseStamped, "sim/ground_truth", on_truth, 10)
         node.create_subscription(LaserScan, "scan", on_scan, qos_profile_sensor_data)
@@ -189,7 +197,7 @@ def main(argv=None):
             next_step = time.monotonic()
             while rclpy.ok() and time.monotonic() - started < args.seconds:
                 rclpy.spin_once(node, timeout_sec=0.02)
-                if state["front"] < args.stop_distance:  # 止まる判断は、LiDARの生の距離で行う
+                if state["near"] < args.stop_distance:  # 止まる判断は推定値ではなく、LiDARの生の距離で行う
                     break
                 if time.monotonic() >= next_step:
                     next_step += 0.1  # 0.1秒ごとに指令を出す

@@ -117,9 +117,11 @@ def main(argv=None):
             from std_msgs.msg import Empty
             reset_pub = node.create_publisher(Empty, "sim/reset", 10)
             spin_until(lambda: False, 1.0)  # 橋渡しノードがこのノードを見つけるまで少し待つ
+            found = reset_pub.get_subscription_count() > 0
             reset_pub.publish(Empty())
             spin_until(lambda: False, 0.5)
-            print("シミュレータを出発点に戻しました。", flush=True)
+            print("シミュレータを出発点に戻しました。" if found else
+                  "シミュレータが見つからないので、位置は戻していません（実機ではそのまま始めます）。", flush=True)
         node.create_subscription(Odometry, "odom", on_odom, 10)
         node.create_subscription(PoseStamped, "sim/ground_truth", on_truth, 10)
         if not spin_until(lambda: state["odom"] is not None, 5.0):

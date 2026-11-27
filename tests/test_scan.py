@@ -27,3 +27,13 @@ def test_left_right_and_invalid_values():
     assert sector_min(scan, 90.0, 15.0) == 0.8
     assert sector_min(scan, 270.0, 15.0) == 2.0
     assert sector_min(make_scan(np.full(360, math.inf)), 0.0, 15.0) == math.inf
+
+
+def test_values_the_real_lidar_uses_for_no_return():
+    # The LDS-02 driver reports range_min 0, empty bins as nan and no-return points as 0.
+    ranges = np.full(231, 1.2)
+    ranges[0], ranges[1], ranges[230] = 0.0, math.nan, 0.9
+    scan = SimpleNamespace(ranges=list(ranges), angle_min=0.0, angle_increment=math.radians(1.565), range_min=0.0)
+    assert sector_min(scan, 0.0, 5.0) == 0.9
+    scan.ranges = [0.0] * 231
+    assert sector_min(scan, 0.0, 5.0) == math.inf
